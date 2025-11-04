@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Laporan Penjualan & Keuangan - Lokal</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/modern-normalize/1.1.0/modern-normalize.min.css">
+  <style>
+    :root{--bg:#f6f8fb;--card:#fff;--muted:#6b7280;--accent:#0ea5a4}
+    body{font-family:Inter,ui-sans-serif,system-ui,Segoe UI,Roboto,'Helvetica Neue',Arial; background:var(--bg); margin:0}
+    .app{max-width:1100px;margin:28px auto;padding:20px}
+    header{display:flex;align-items:center;gap:16px}
+    header h1{margin:0;font-size:20px}
+    .grid{display:grid;grid-template-columns:320px 1fr;gap:18px;margin-top:18px}
+    .card{background:var(--card);border-radius:12px;padding:14px;box-shadow:0 6px 18px rgba(12,12,12,0.06)}
+    .sidebar .section{margin-bottom:12px}
+    label{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
+    input,select,textarea{width:100%;padding:8px;border:1px solid #e6e9ef;border-radius:8px;font-size:14px}
+    button{background:var(--accent);color:#fff;border:0;padding:8px 12px;border-radius:8px;cursor:pointer}
+    .row{display:flex;gap:8px}
+    .metrics{display:flex;gap:10px;margin-bottom:12px}
+    .metric{flex:1;padding:12px;border-radius:8px;background:linear-gradient(180deg,#fff,#fbfeff);text-align:center}
+    table{width:100%;border-collapse:collapse;font-size:14px}
+    th,td{padding:8px;border-bottom:1px solid #eef2f6;text-align:left}
+    th{font-weight:600}
+    .actions{display:flex;gap:6px}
+    .muted{color:var(--muted)}
+    .small{font-size:13px}
+    .top-controls{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+    .chart-wrap{height:260px}
+    footer{margin-top:18px;font-size:13px;color:var(--muted)}
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <h1>Laporan Penjualan & Keuangan (lokal)</h1>
+      <div class="muted small">Menyimpan data ke <strong>localStorage</strong>. Cocok untuk dijalankan di VS Code (Live Server) atau buka langsung di browser.</div>
+    </header>
+
+    <div class="grid">
+      <aside class="sidebar">
+        <div class="card section">
+          <h3>Tambah Data</h3>
+          <form id="formAdd">
+            <label for="type">Tipe</label>
+            <select id="type" required>
+              <option value="penjualan">Penjualan (Customer)</option>
+              <option value="pemasukan">Pemasukan lain</option>
+              <option value="pengeluaran">Pengeluaran</option>
+              <option value="modal">Modal</option>
+            </select>
+
+            <label for="date">Tanggal</label>
+            <input id="date" type="date" required />
+
+            <label for="description">Keterangan</label>
+            <input id="description" type="text" placeholder="Contoh: Penjualan ke Budi" />
+
+            <label for="amount">Jumlah (Rp)</label>
+            <input id="amount" type="number" min="0" step="1" required />
+
+            <div style="margin-top:10px" class="row">
+              <button type="submit">Simpan</button>
+              <button type="button" id="btnReset">Reset Data</button>
+            </div>
+
+          </form>
+        </div>
+
+        <div class="card section">
+          <h4>Impor / Ekspor</h4>
+          <div style="display:flex;gap:8px">
+            <button id="btnExport">Ekspor JSON</button>
+            <button id="btnCSV">Ekspor CSV</button>
+          </div>
+          <div style="margin-top:8px">
+            <input type="file" id="fileJson" accept="application/json" />
+            <div class="muted small" style="margin-top:6px">Impor file JSON untuk memuat data ke localStorage (ditimpa).</div>
+          </div>
+        </div>
+      </aside>
+
+      <main>
+        <div class="card">
+          <div class="top-controls">
+            <div>
+              <strong>Ringkasan</strong>
+              <div class="muted small">Total berdasarkan tipe</div>
+            </div>
+            <div class="row">
+              <label class="small">Filter tanggal:</label>
+              <input id="filterFrom" type="date" />
+              <input id="filterTo" type="date" />
+              <button id="btnFilter">Terapkan</button>
+              <button id="btnClearFilter">Bersihkan</button>
+            </div>
+          </div>
+
+          <div class="metrics" id="metrics"></div>
+
+          <div class="chart-wrap card" style="padding:12px;margin-bottom:12px">
+            <canvas id="chartOverview"></canvas>
+          </div>
+
+          <div>
+            <strong>Daftar Transaksi</strong>
+            <div class="muted small">Klik edit untuk mengubah, hapus untuk menghapus.</div>
+            <div style="overflow:auto;max-height:320px;margin-top:8px">
+              <table id="tableTransactions">
+                <thead><tr><th>Tanggal</th><th>Tipe</th><th>Keterangan</th><th>Jumlah (Rp)</th><th>Aksi</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <footer class="muted small">File ini dibuat untuk keperluan laporan penjualan & keuangan sederhana. Data tersimpan di browser Anda.</footer>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    // Simple localStorage data model
+    const STORAGE_KEY = 'laporanData_v1';
+
+    function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2,8); }
+
+    function loadData(){
+      try{
+        const raw = localStorage.getItem(STORAGE_KEY);
+        return raw ? JSON.parse(raw) : [];
+      }catch(e){console.error(e);return []}
+    }
+    function saveData(data){ localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); }
+
+    // DOM refs
+    const form = document.getElementById('formAdd');
+    const typeEl = document.getElementById('type');
+    const dateEl = document.getElementById('date');
+    const descEl = document.getElementById('description');
+    const amountEl = document.getElementById('amount');
+    const metricsWrap = document.getElementById('metrics');
+    const tbody = document.querySelector('#tableTransactions tbody');
+    const btnReset = document.getElementById('btnReset');
+    const btnExport = document.getElementById('btnExport');
+    const btnCSV = document.getElementById('btnCSV');
+    const fileJson = document.getElementById('fileJson');
+    const btnFilter = document.getElementById('btnFilter');
+    const btnClearFilter = document.getElementById('btnClearFilter');
+    const filterFrom = document.getElementById('filterFrom');
+    const filterTo = document.getElementById('filterTo');
+
+    let data = loadData();
+    let editingId = null;
+
+    function formatRp(n){ return Number(n).toLocaleString('id-ID'); }
+
+    function renderMetrics(filtered){
+      const totals = {penjualan:0,pemasukan:0,pengeluaran:0,modal:0};
+      filtered.forEach(r=>{ totals[r.type] += Number(r.amount)});
+      const profit = totals.penjualan + totals.pemasukan - totals.pengeluaran;
+
+      const items = [
+        {title:'Penjualan',val:totals.penjualan},
+        {title:'Pemasukan',val:totals.pemasukan},
+        {title:'Pengeluaran',val:totals.pengeluaran},
+        {title:'Modal',val:totals.modal},
+        {title:'Profit (Penjualan+Pemasukan-Pengeluaran)',val:profit}
+      ];
+
+      metricsWrap.innerHTML = items.map(i=>`<div class="metric"><div class="muted small">${i.title}</div><div style="margin-top:6px;font-weight:700">Rp ${formatRp(i.val)}</div></div>`).join('');
+    }
+
+    function renderTable(filtered){
+      tbody.innerHTML = '';
+      const rows = filtered.sort((a,b)=> new Date(b.date) - new Date(a.date));
+      rows.forEach(r=>{
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td>${r.date}</td><td class="small">${r.type}</td><td>${r.description||'-'}</td><td>Rp ${formatRp(r.amount)}</td><td class="actions"><button data-id="${r.id}" class="edit">Edit</button><button data-id="${r.id}" class="del">Hapus</button></td>`;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function applyFilter(){
+      const from = filterFrom.value ? new Date(filterFrom.value) : null;
+      const to = filterTo.value ? new Date(filterTo.value) : null;
+      const filtered = data.filter(r=>{
+        const d = new Date(r.date);
+        if(from && d < from) return false;
+        if(to && d > to) return false;
+        return true;
+      });
+      return filtered;
+    }
+
+    // Chart
+    let chart = null;
+    function renderChart(filtered){
+      const grouped = {penjualan:0,pemasukan:0,pengeluaran:0,modal:0};
+      filtered.forEach(r=> grouped[r.type] += Number(r.amount));
+      const ctx = document.getElementById('chartOverview').getContext('2d');
+      if(chart) chart.destroy();
+      chart = new Chart(ctx,{
+        type:'doughnut',
+        data:{labels:['Penjualan','Pemasukan','Pengeluaran','Modal'],datasets:[{data:[grouped.penjualan,grouped.pemasukan,grouped.pengeluaran,grouped.modal]}]},
+        options:{plugins:{legend:{position:'bottom'}}}
+      });
+    }
+
+    function refresh(){
+      const filtered = applyFilter();
+      renderMetrics(filtered);
+      renderTable(filtered);
+      renderChart(filtered);
+    }
+
+    // Events
+    form.addEventListener('submit', e=>{
+      e.preventDefault();
+      const payload = { id: editingId||uid(), type: typeEl.value, date: dateEl.value || new Date().toISOString().slice(0,10), description: descEl.value, amount: Number(amountEl.value) };
+      if(editingId){
+        data = data.map(d=> d.id===editingId?payload:d);
+        editingId = null;
+      }else{
+        data.push(payload);
+      }
+      saveData(data);
+      form.reset();
+      refresh();
+    });
+
+    tbody.addEventListener('click', e=>{
+      const id = e.target.dataset.id;
+      if(e.target.classList.contains('edit')){
+        const rec = data.find(r=>r.id===id);
+        if(!rec) return;
+        editingId = id;
+        typeEl.value = rec.type;
+        dateEl.value = rec.date;
+        descEl.value = rec.description;
+        amountEl.value = rec.amount;
+      }
+      if(e.target.classList.contains('del')){
+        if(confirm('Hapus transaksi ini?')){
+          data = data.filter(r=>r.id!==id);
+          saveData(data);
+          refresh();
+        }
+      }
+    });
+
+    btnReset.addEventListener('click', ()=>{
+      if(confirm('Reset semua data? (tidak dapat dibatalkan)')){
+        data = [];
+        saveData(data);
+        refresh();
+      }
+    });
+
+    btnExport.addEventListener('click', ()=>{
+      const blob = new Blob([JSON.stringify(data, null, 2)], {type:'application/json'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = 'laporan-data.json'; a.click(); URL.revokeObjectURL(url);
+    });
+
+    btnCSV.addEventListener('click', ()=>{
+      if(!data.length) return alert('Tidak ada data.');
+      const rows = [['id','type','date','description','amount']];
+      data.forEach(r=> rows.push([r.id,r.type,r.date,'"'+(r.description||'')+'"',r.amount]));
+      const csv = rows.map(r=> r.join(',')).join('\n');
+      const blob = new Blob([csv],{type:'text/csv'}); const url = URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download='laporan-data.csv'; a.click(); URL.revokeObjectURL(url);
+    });
+
+    fileJson.addEventListener('change', e=>{
+      const f = e.target.files[0];
+      if(!f) return;
+      const reader = new FileReader();
+      reader.onload = ()=>{
+        try{
+          const imported = JSON.parse(reader.result);
+          if(!Array.isArray(imported)) return alert('Format file tidak cocok. Harus array JSON.');
+          if(confirm('Impor akan menimpa data lokal. Lanjutkan?')){
+            data = imported;
+            saveData(data);
+            refresh();
+            alert('Impor selesai.');
+          }
+        }catch(err){alert('Gagal membaca file. Pastikan JSON valid.')}
+      };
+      reader.readAsText(f);
+    });
+
+    btnFilter.addEventListener('click', ()=>{ refresh(); });
+    btnClearFilter.addEventListener('click', ()=>{ filterFrom.value=''; filterTo.value=''; refresh(); });
+
+    // initial sample data if empty (optional)
+    if(!data.length){
+      data = [
+        {id:uid(), type:'modal', date:new Date().toISOString().slice(0,10), description:'Modal awal', amount:5000000},
+        {id:uid(), type:'penjualan', date:new Date().toISOString().slice(0,10), description:'Penjualan ke Tono', amount:250000},
+        {id:uid(), type:'pemasukan', date:new Date().toISOString().slice(0,10), description:'Pendapatan lain', amount:100000},
+        {id:uid(), type:'pengeluaran', date:new Date().toISOString().slice(0,10), description:'Beli stok', amount:150000}
+      ];
+      saveData(data);
+    }
+
+    // kick
+    refresh();
+  </script>
+</body>
+</html>
